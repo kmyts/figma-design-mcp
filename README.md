@@ -130,10 +130,14 @@ Or for Claude Desktop (`claude_desktop_config.json`):
 ## Architecture
 
 ```
-AI Tool  <--stdio-->  MCP Server  ---->  HTTP Bridge (:3848)  <--polling-->  Figma Plugin
+AI Tool A  <--stdio-->  MCP Server A  ---HTTP--->  ┐
+                                                   ├─>  Bridge Daemon (:3848)  <--polling-->  Figma Plugin
+AI Tool B  <--stdio-->  MCP Server B  ---HTTP--->  ┘
 ```
 
-The MCP server exposes tools over stdio (MCP protocol) and runs an HTTP server on port 3848. The Figma plugin UI polls this HTTP server every 500ms, executes commands via the Figma Plugin API, and posts results back.
+Each MCP client (Claude Code, Claude Desktop, etc.) spawns its own MCP server over stdio. On startup, the MCP server checks for a running **bridge daemon** on port 3848; if none is found, it auto-spawns one as a detached process. Tool calls are forwarded to the bridge over HTTP, which queues them for the Figma plugin to execute.
+
+This means **multiple agents can share one Figma plugin connection** — start as many MCP clients as you want, they all talk to the same bridge. Commands from all agents go through one queue and are executed in arrival order.
 
 ## Development
 

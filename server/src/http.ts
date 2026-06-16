@@ -1,8 +1,7 @@
 import { execSync } from 'child_process';
 import express from 'express';
-import { commandQueue } from './queue.js';
-
-const HTTP_PORT = 3848;
+import { commandQueue, enqueueCommand } from './queue.js';
+import { HTTP_PORT } from './config.js';
 
 export function killStaleInstances(): boolean {
   let killed = false;
@@ -44,6 +43,7 @@ function createApp(): express.Express {
     res.json({ status: 'ok', pendingCommands: commandQueue.length });
   });
 
+  // Plugin-facing: poll for next command
   app.get('/commands/poll', (_req, res) => {
     if (commandQueue.length === 0) {
       res.sendStatus(204);
@@ -53,6 +53,7 @@ function createApp(): express.Express {
     res.json({ id: cmd.id, type: cmd.type, payload: cmd.payload });
   });
 
+  // Plugin-facing: post result of a command
   app.post('/commands/:id/result', (req, res) => {
     const { id } = req.params;
     const idx = commandQueue.findIndex(c => c.id === id);
@@ -68,6 +69,22 @@ function createApp(): express.Express {
       cmd.reject(new Error(body.error || 'Plugin reported failure'));
     }
     res.json({ ok: true });
+  });
+
+  // MCP-client-facing: submit a command, long-poll for its result
+  app.post('/commands', async (req, res) => {
+    const body = req.body as { type?: string; payload?: unknown };
+    if (!body || typeof body.type !== 'string') {
+      res.status(400).json({ success: false, error: 'Missing "type"' });
+      return;
+    }
+    try {
+      const result = await enqueueCommand(body.type, body.payload);
+      res.json({ success: true, result });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      res.json({ success: false, error: message });
+    }
   });
 
   return app;

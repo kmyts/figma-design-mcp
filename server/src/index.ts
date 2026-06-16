@@ -1,18 +1,71 @@
 import { writeFileSync, mkdirSync } from 'fs';
-import { join } from 'path';
+import { join, dirname } from 'path';
 import { tmpdir } from 'os';
+import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { enqueueCommand, startTimeoutSweep } from './queue.js';
-import { startHttpServer } from './http.js';
 import { tools } from './tools.js';
+import { BRIDGE_URL } from './config.js';
 
-startHttpServer();
-startTimeoutSweep();
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const BRIDGE_SCRIPT = join(__dirname, 'bridge.js');
+
+async function isBridgeUp(): Promise<boolean> {
+  try {
+    const res = await fetch(`${BRIDGE_URL}/health`, {
+      signal: AbortSignal.timeout(500),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function spawnBridge(): void {
+  const child = spawn(process.execPath, [BRIDGE_SCRIPT], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+}
+
+async function waitForBridge(timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await isBridgeUp()) return;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  throw new Error(`Bridge daemon did not come up within ${timeoutMs}ms`);
+}
+
+async function ensureBridge(): Promise<void> {
+  if (await isBridgeUp()) return;
+  console.error('[figma-design] starting bridge daemon');
+  spawnBridge();
+  await waitForBridge(5_000);
+}
+
+async function callBridge(type: string, payload: unknown): Promise<unknown> {
+  const res = await fetch(`${BRIDGE_URL}/commands`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type, payload }),
+  });
+  if (!res.ok) {
+    throw new Error(`Bridge returned HTTP ${res.status}`);
+  }
+  const body = (await res.json()) as { success: boolean; result?: unknown; error?: string };
+  if (!body.success) {
+    throw new Error(body.error || 'Bridge reported failure');
+  }
+  return body.result;
+}
 
 const mcpServer = new Server(
   { name: 'figma-design', version: '1.0.0' },
@@ -55,7 +108,7 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
 
   try {
-    const result = await enqueueCommand(name, args);
+    const result = await callBridge(name, args);
 
     // For export_node, handle the base64 result
     if (name === 'export_node' && result && typeof result === 'object' && 'data' in result) {
@@ -100,9 +153,13 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
 });
 
 async function main(): Promise<void> {
+  await ensureBridge();
   const transport = new StdioServerTransport();
   await mcpServer.connect(transport);
   console.error('[figma-design] MCP server running on stdio');
 }
 
-main().catch(console.error);
+main().catch((err) => {
+  console.error('[figma-design] fatal:', err);
+  process.exit(1);
+});
