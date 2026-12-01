@@ -10,6 +10,7 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { tools } from './tools.js';
+import { getComments } from './comments.js';
 import { BRIDGE_URL } from './config.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -51,11 +52,12 @@ async function ensureBridge(): Promise<void> {
   await waitForBridge(5_000);
 }
 
-async function callBridge(type: string, payload: unknown): Promise<unknown> {
+async function callBridge(type: string, payload: unknown, timeoutMs?: number): Promise<unknown> {
   const res = await fetch(`${BRIDGE_URL}/commands`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type, payload }),
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
   });
   if (!res.ok) {
     throw new Error(`Bridge returned HTTP ${res.status}`);
@@ -108,6 +110,13 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
 
   try {
+    if (name === 'get_comments') {
+      const comments = await getComments(args, callBridge);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(comments, null, 2) }],
+      };
+    }
+
     const result = await callBridge(name, args);
 
     // For export_node, handle the base64 result

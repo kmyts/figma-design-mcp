@@ -20,10 +20,10 @@ Figma Design MCP is **bidirectional**. It can read designs *and* create them. Yo
 | Prototype reactions & interactions | No | Yes |
 | Local styles & variables | No | Yes |
 | Library component import | No | Yes |
-| Requires API token | Yes | No (runs via plugin) |
+| Requires API token | Yes | No (runs via plugin; optional token for comments) |
 | Setup | Token-based | Zero-config plugin |
 
-Because it runs through the Figma Plugin API (not the REST API), there's no token management and no rate limits — just open the plugin and go.
+Because it runs through the Figma Plugin API (not the REST API), there's no token management and no rate limits — just open the plugin and go. The one exception is `get_comments`: the Plugin API has no access to comments, so that tool calls the REST API with your token.
 
 It's also dramatically more token-efficient. The official Figma MCP returns the full deeply-nested design tree via the REST API, which can consume huge amounts of tokens per call. Figma Design MCP returns only the requested node's properties with children summarized as lightweight stubs (id, name, type). You drill deeper only when needed, so each call stays small and focused.
 
@@ -86,6 +86,19 @@ Or for Claude Desktop (`claude_desktop_config.json`):
 2. The plugin will connect to the local server on port 3848
 3. Start using your AI tool -- it can now create and modify Figma designs
 
+### 5. (Optional) Enable comments
+
+`get_comments` reads comments through the Figma REST API, so it needs a personal access token:
+
+1. In Figma, open **Settings > Security > Personal access tokens** and generate a token with the `file_comments:read` scope
+2. Put it in `.env` at the repo root (gitignored), or set `FIGMA_TOKEN` in your MCP client's `env` config:
+
+```sh
+FIGMA_TOKEN=figd_...
+```
+
+The token is read on every call, so no restart is needed after adding it. If you don't pass a file URL, the tool uses the file the plugin is open in. That depends on `figma.fileKey`, which Figma only exposes to private and development plugins (`enablePrivatePluginApi` in the manifest). When the plugin is open on the same file, each thread also gets the pinned node's name, type and page.
+
 ## Tools
 
 ### Canvas Operations
@@ -109,6 +122,7 @@ Or for Claude Desktop (`claude_desktop_config.json`):
 | `get_annotations` | Get Dev Mode annotations for a node |
 | `get_reactions` | Get prototype interactions for a node |
 | `scan_annotations` | Recursively find all annotated/interactive nodes |
+| `get_comments` | Read comment threads (with replies, reactions, pinned node) via the REST API; needs `FIGMA_TOKEN` |
 
 ### Export & Assets
 

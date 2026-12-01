@@ -168,6 +168,42 @@ export const tools = [
     },
   },
   {
+    name: 'get_comments',
+    description:
+      'Read comment threads from a Figma file via the Figma REST API (the Plugin API has no comment access). ' +
+      'Returns threads newest-activity first, each with author, message (markdown), timestamps, the node it is pinned to, reactions, and replies. ' +
+      'When the plugin is open on the same file, each thread also gets the pinned node\'s name, type, and page. ' +
+      'Requires a Figma personal access token with the file_comments:read scope (FIGMA_TOKEN).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        file: {
+          type: 'string',
+          description: 'Figma file URL or file key. If omitted, uses the file the plugin is open in (when the plugin can report it).',
+        },
+        includeResolved: {
+          type: 'boolean',
+          description: 'Include resolved threads. Defaults to false.',
+        },
+        nodeIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Only return threads pinned to these nodes or anything inside them (e.g. a section or page). ' +
+            'Accepts "2663:5717" or the URL form "2663-5717". Matching inside a node needs the plugin open on the same file; otherwise only exact pins match.',
+        },
+        maxThreads: {
+          type: 'number',
+          description: 'Maximum number of threads to return. Defaults to 50.',
+        },
+        offset: {
+          type: 'number',
+          description: 'Number of threads to skip for pagination. Defaults to 0.',
+        },
+      },
+    },
+  },
+  {
     name: 'export_node',
     description:
       'Export a Figma node as PNG, SVG, PDF, or JPG. Saves the file to disk and returns the file path.',

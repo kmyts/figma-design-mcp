@@ -59,6 +59,10 @@ async function executeCommand(cmd) {
             return handleUngroupNodes(cmd.payload);
         case 'list_fonts':
             return handleListFonts();
+        case 'get_file_context':
+            return handleGetFileContext();
+        case 'resolve_nodes':
+            return handleResolveNodes(cmd.payload);
         default:
             throw new Error(`Unknown command type: ${cmd.type}`);
     }
@@ -545,6 +549,52 @@ function handleListPages() {
             isCurrent: page === figma.currentPage,
         })),
     };
+}
+// figma.fileKey is only populated with enablePrivatePluginApi in the manifest.
+function handleGetFileContext() {
+    var _a;
+    let fileKey = null;
+    try {
+        fileKey = (_a = figma.fileKey) !== null && _a !== void 0 ? _a : null;
+    }
+    catch (_) { /* not available to this plugin */ }
+    return {
+        fileKey,
+        fileName: figma.root.name,
+        currentPage: { id: figma.currentPage.id, name: figma.currentPage.name },
+    };
+}
+// Lightweight lookup (name, type, page) for many node IDs; null for nodes that no longer exist.
+// With withinNodeIds, also reports whether each node is one of those nodes or inside one of them.
+function handleResolveNodes(payload) {
+    var _a, _b, _c;
+    const withinIds = new Set((_a = payload.withinNodeIds) !== null && _a !== void 0 ? _a : []);
+    const nodes = {};
+    for (const id of payload.nodeIds) {
+        let node = null;
+        try {
+            node = figma.getNodeById(id);
+        }
+        catch (_) { /* invalid ID */ }
+        if (!node) {
+            nodes[id] = null;
+            continue;
+        }
+        let page = null;
+        let within = false;
+        for (let p = node; p; p = p.parent) {
+            if (withinIds.has(p.id))
+                within = true;
+            if (p.type === 'PAGE') {
+                page = p;
+                break;
+            }
+        }
+        nodes[id] = { name: node.name, type: node.type, pageId: (_b = page === null || page === void 0 ? void 0 : page.id) !== null && _b !== void 0 ? _b : null, pageName: (_c = page === null || page === void 0 ? void 0 : page.name) !== null && _c !== void 0 ? _c : null };
+        if (withinIds.size)
+            nodes[id].within = within;
+    }
+    return { nodes };
 }
 function handleSetCurrentPage(payload) {
     const page = figma.root.children.find(p => p.id === payload.pageId);
